@@ -76,6 +76,7 @@ services:
 
   migrate:
     profiles: ['app']
+    image: reachinbox-backend:local
     build:
       context: ./backend
     command: ['npx', 'prisma', 'migrate', 'deploy']
@@ -89,6 +90,7 @@ services:
 
   api:
     profiles: ['app']
+    image: reachinbox-backend:local
     build:
       context: ./backend
     command: ['node', 'dist/server.js']
@@ -117,6 +119,7 @@ services:
 
   worker:
     profiles: ['app']
+    image: reachinbox-backend:local
     build:
       context: ./backend
     command: ['node', 'dist/worker.js']

@@ -1,0 +1,10 @@
+node_modules
+dist
+coverage
+tests
+scripts
+.env
+.env.*
+!.env.example
+*.log
+load-test-report*.json

@@ -48,9 +48,7 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
     return;
   }
   logger.error({ err, path: req.path, method: req.method }, 'unhandled error');
-  res
-    .status(500)
-    .json({
-      error: { code: 'INTERNAL_ERROR', message: 'Something went wrong. Please try again.' },
-    });
+  res.status(500).json({
+    error: { code: 'INTERNAL_ERROR', message: 'Something went wrong. Please try again.' },
+  });
 }

@@ -8,7 +8,7 @@ import { analyzeRecipients } from '../utils/email.js';
 import { AppError, badRequest, conflict, notFound, tooManyRequests } from '../utils/errors.js';
 import { computeInitialSchedule, effectiveDelayMs } from '../utils/scheduling.js';
 import { PENDING_STATUSES } from '../utils/statusMachine.js';
-import { OutboxEvent, relayOutbox, writeOutbox } from './outbox.js';
+import { OutboxEvent, relayOutboxEvent, writeOutbox } from './outbox.js';
 
 const INSERT_CHUNK = 2000;
 
@@ -137,8 +137,9 @@ export async function scheduleCampaign(
   const times = computeInitialSchedule(startAt, analysis.valid.length, delayMs);
 
   let campaignId: string;
+  let outboxId: string;
   try {
-    campaignId = await prisma.$transaction(
+    ({ campaignId, outboxId } = await prisma.$transaction(
       async (tx) => {
         const campaign = await tx.emailCampaign.create({
           data: {
@@ -168,16 +169,16 @@ export async function scheduleCampaign(
             })),
           });
         }
-        await writeOutbox(tx, {
+        const eventId = await writeOutbox(tx, {
           aggregateType: 'EmailCampaign',
           aggregateId: campaign.id,
           eventType: OutboxEvent.EnqueueCampaign,
           payload: { campaignId: campaign.id },
         });
-        return campaign.id;
+        return { campaignId: campaign.id, outboxId: eventId };
       },
       { timeout: 60_000, maxWait: 10_000 },
-    );
+    ));
   } catch (err) {
     // Concurrent request with the same idempotency key won the race.
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
@@ -191,11 +192,7 @@ export async function scheduleCampaign(
   // the worker's relayer publishes the pending outbox row later.
   let queued = false;
   try {
-    await relayOutbox();
-    queued =
-      (await prisma.transactionalOutbox.count({
-        where: { aggregateId: campaignId, status: 'PENDING' },
-      })) === 0;
+    queued = await relayOutboxEvent(outboxId);
   } catch (err) {
     logger.warn(
       { err: (err as Error).message, campaignId },

@@ -1,0 +1,263 @@
+openapi: 3.1.0
+info:
+  title: ReachInbox Email Scheduler API
+  version: 1.0.0
+  description: |
+    Session-cookie authenticated REST API. All state-changing requests require the
+    `X-CSRF-Token` header (value from `GET /api/auth/me`). Errors use the shape
+    `{ "error": { "code": string, "message": string, "details"?: any } }`.
+    All timestamps are ISO-8601 UTC.
+servers:
+  - url: http://localhost:4000
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: rib_session
+    csrf:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+  parameters:
+    page: { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+    pageSize: { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+    id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, example: VALIDATION_ERROR }
+            message: { type: string }
+            details: {}
+    EmailStatus:
+      type: string
+      enum: [SCHEDULED, PROCESSING, RATE_LIMITED, RETRYING, SENT, FAILED, DELIVERY_UNKNOWN]
+    Email:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        campaignId: { type: string, format: uuid }
+        recipient: { type: string, format: email }
+        subject: { type: string }
+        senderEmail: { type: string }
+        senderName: { type: string }
+        status: { $ref: '#/components/schemas/EmailStatus' }
+        scheduledAt: { type: string, format: date-time, description: Original planned send time }
+        nextEligibleAt: { type: string, format: date-time, description: Next time the email may be sent (moves when rate limited / retrying) }
+        sentAt: { type: [string, 'null'], format: date-time }
+        attemptCount: { type: integer }
+        failureReason: { type: [string, 'null'] }
+        previewUrl: { type: [string, 'null'], description: Ethereal preview link }
+        updatedAt: { type: string, format: date-time }
+    PageMeta:
+      type: object
+      properties:
+        page: { type: integer }
+        pageSize: { type: integer }
+        total: { type: integer }
+        totalPages: { type: integer }
+    EmailPage:
+      type: object
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/Email' } }
+        meta: { $ref: '#/components/schemas/PageMeta' }
+    Sender:
+      type: object
+      description: SMTP credentials are never returned.
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        email: { type: string }
+        smtpHost: { type: string }
+        smtpPort: { type: integer }
+        smtpSecure: { type: boolean }
+        smtpUser: { type: string }
+        hourlyLimit: { type: [integer, 'null'] }
+        effectiveHourlyLimit: { type: integer }
+        isEthereal: { type: boolean }
+        verifiedAt: { type: [string, 'null'], format: date-time }
+    ScheduleRequest:
+      type: object
+      required: [senderId, subject, body, recipients, startAt, delayMs, hourlyLimit]
+      properties:
+        senderId: { type: string, format: uuid }
+        subject: { type: string, maxLength: 998 }
+        body: { type: string, maxLength: 100000 }
+        recipients: { type: array, items: { type: string }, description: Validated, normalised and de-duplicated server-side }
+        startAt: { type: string, format: date-time }
+        delayMs: { type: integer, minimum: 0, maximum: 86400000, description: Raised to MIN_SEND_DELAY_MS if lower }
+        hourlyLimit: { type: integer, minimum: 1, description: Cannot exceed MAX_EMAILS_PER_HOUR_PER_SENDER }
+        idempotencyKey: { type: string, description: Alternative to the Idempotency-Key header }
+    ScheduleResult:
+      type: object
+      properties:
+        replayed: { type: boolean, description: True when an earlier request with the same key is returned }
+        queued: { type: boolean, description: False if publishing to Redis is pending (it is retried from the outbox) }
+        campaign:
+          type: object
+          properties:
+            id: { type: string, format: uuid }
+            recipientCount: { type: integer }
+            startAt: { type: string, format: date-time }
+            delayMs: { type: integer }
+            hourlyLimit: { type: integer }
+            firstSendAt: { type: string, format: date-time }
+            lastPlannedSendAt: { type: string, format: date-time }
+        recipients:
+          type: object
+          properties:
+            accepted: { type: integer }
+            invalid: { type: integer }
+            duplicates: { type: integer }
+            invalidSamples: { type: array, items: { type: string } }
+  responses:
+    Unauthorized: { description: Not signed in, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    Forbidden: { description: Missing CSRF token or not allowed, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    NotFound: { description: Not found (also returned for other users' resources), content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    ValidationError: { description: Invalid input, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+security:
+  - session: []
+paths:
+  /api/health:
+    get: { summary: Liveness probe, security: [], responses: { '200': { description: OK } } }
+  /api/ready:
+    get:
+      summary: Readiness (PostgreSQL + Redis required; Elasticsearch reported)
+      security: []
+      responses: { '200': { description: Ready }, '503': { description: Not ready } }
+  /api/auth/config:
+    get: { summary: Which OAuth providers are configured, security: [], responses: { '200': { description: OK } } }
+  /api/auth/google:
+    get: { summary: Start Google OAuth (302 to Google), security: [], responses: { '302': { description: Redirect } } }
+  /api/auth/google/callback:
+    get:
+      summary: Google OAuth callback — validates state/PKCE/nonce, creates the session, redirects to the dashboard
+      security: []
+      responses: { '303': { description: Redirect } }
+  /api/auth/me:
+    get:
+      summary: Current user and CSRF token
+      responses:
+        '200': { description: OK }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/auth/logout:
+    post:
+      summary: Destroy the session
+      security: [{ session: [], csrf: [] }]
+      responses: { '204': { description: Logged out } }
+  /api/senders:
+    get:
+      summary: List senders
+      responses: { '200': { description: OK, content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/Sender' } } } } } } } }
+    post:
+      summary: Add a sender (verifies SMTP before saving; password stored encrypted)
+      security: [{ session: [], csrf: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - { type: object, required: [type, name], properties: { type: { const: ethereal }, name: { type: string }, hourlyLimit: { type: integer } } }
+                - { type: object, required: [type, name], properties: { type: { const: default }, name: { type: string }, hourlyLimit: { type: integer } } }
+                - type: object
+                  required: [type, name, email, smtpHost, smtpPort, smtpUser, smtpPass]
+                  properties:
+                    type: { const: smtp }
+                    name: { type: string }
+                    email: { type: string }
+                    smtpHost: { type: string }
+                    smtpPort: { type: integer }
+                    smtpSecure: { type: boolean }
+                    smtpUser: { type: string }
+                    smtpPass: { type: string, writeOnly: true }
+                    hourlyLimit: { type: integer }
+      responses:
+        '201': { description: Created }
+        '409': { description: Duplicate sender }
+        '422': { description: SMTP verification failed }
+  /api/senders/{id}:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    patch:
+      summary: Update name, hourly limit or password
+      security: [{ session: [], csrf: [] }]
+      responses: { '200': { description: OK }, '404': { $ref: '#/components/responses/NotFound' } }
+    delete:
+      summary: Remove a sender (refused while it has unsent emails)
+      security: [{ session: [], csrf: [] }]
+      responses: { '204': { description: Removed }, '409': { description: Sender has pending emails } }
+  /api/senders/{id}/verify:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    post:
+      summary: Re-verify SMTP connectivity
+      security: [{ session: [], csrf: [] }]
+      responses: { '200': { description: OK }, '422': { description: Verification failed } }
+  /api/emails/schedule:
+    post:
+      summary: Schedule a campaign
+      security: [{ session: [], csrf: [] }]
+      parameters:
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, minLength: 8, maxLength: 200 } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ScheduleRequest' } } } }
+      responses:
+        '201': { description: Scheduled, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/ScheduleResult' } } } } } }
+        '200': { description: Replay of an earlier request with the same key }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '404': { description: Sender not found }
+        '409': { description: Idempotency key reused with a different payload }
+        '429': { description: Too many pending emails or requests }
+  /api/emails/scheduled:
+    get:
+      summary: Pending emails (SCHEDULED, PROCESSING, RATE_LIMITED, RETRYING), soonest first
+      parameters: [{ $ref: '#/components/parameters/page' }, { $ref: '#/components/parameters/pageSize' }, { name: status, in: query, schema: { $ref: '#/components/schemas/EmailStatus' } }]
+      responses: { '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/EmailPage' } } } } }
+  /api/emails/sent:
+    get:
+      summary: Finished emails (SENT, FAILED, DELIVERY_UNKNOWN), newest first
+      parameters: [{ $ref: '#/components/parameters/page' }, { $ref: '#/components/parameters/pageSize' }, { name: status, in: query, schema: { $ref: '#/components/schemas/EmailStatus' } }]
+      responses: { '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/EmailPage' } } } } }
+  /api/emails/search:
+    get:
+      summary: Full-text search (Elasticsearch), scoped to the current user
+      parameters:
+        - { name: q, in: query, schema: { type: string, maxLength: 200 }, description: Matches recipient, subject and body }
+        - { name: view, in: query, schema: { type: string, enum: [scheduled, sent, all], default: all } }
+        - { name: status, in: query, schema: { type: string }, description: Comma-separated statuses }
+        - { name: dateField, in: query, schema: { type: string, enum: [scheduledAt, sentAt, createdAt] } }
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: to, in: query, schema: { type: string, format: date-time } }
+        - { $ref: '#/components/parameters/page' }
+        - { $ref: '#/components/parameters/pageSize' }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/EmailPage' } } } }
+        '503': { description: Elasticsearch unavailable (scheduling unaffected) }
+  /api/emails/stats:
+    get: { summary: Counts per status, responses: { '200': { description: OK } } }
+  /api/emails/{id}:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    get:
+      summary: Email detail with attempts
+      responses: { '200': { description: OK }, '404': { $ref: '#/components/responses/NotFound' } }
+  /api/integrations/slack/connect:
+    get: { summary: Start Slack OAuth (302 to Slack), responses: { '302': { description: Redirect }, '503': { description: Slack not configured } } }
+  /api/integrations/slack/callback:
+    get:
+      summary: Slack OAuth callback (state validated server-side, single use)
+      security: []
+      responses: { '303': { description: Redirect to dashboard with ?slack=connected|denied|error } }
+  /api/integrations/slack/status:
+    get: { summary: Connection status (no credentials returned), responses: { '200': { description: OK } } }
+  /api/integrations/slack/disconnect:
+    post: { summary: Revoke and remove the connection, security: [{ session: [], csrf: [] }], responses: { '204': { description: Disconnected } } }
+  /api/integrations/slack/test:
+    post:
+      summary: Send a real test message to the connected channel
+      security: [{ session: [], csrf: [] }]
+      responses: { '200': { description: Delivered }, '409': { description: Not connected or revoked }, '502': { description: Slack error } }
+  /admin/queues:
+    get: { summary: Bull Board (read-only), administrators only (ADMIN_EMAILS), responses: { '200': { description: HTML UI }, '401': { description: Not signed in }, '403': { description: Not an administrator } } }

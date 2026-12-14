@@ -170,12 +170,12 @@ describe('Elasticsearch indexing and search', () => {
 
     // A stale document with an older version is rejected by Elasticsearch.
     const { bulkIndexEmails } = await import('../../src/integrations/elasticsearch/emailIndex.js');
-    const stale = await esClient().get<Record<string, unknown>>({
+    const stale = await esClient().get<EmailDocument>({
       index: EMAIL_INDEX,
       id: email.id,
     });
     await bulkIndexEmails([
-      { version: email.version, doc: { ...(stale._source as EmailDocument), status: 'SCHEDULED' } },
+      { version: email.version, doc: { ...stale._source!, status: 'SCHEDULED' } },
     ]);
     await refresh();
     const after = await esClient().get<{ status: string }>({ index: EMAIL_INDEX, id: email.id });

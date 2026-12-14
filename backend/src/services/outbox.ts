@@ -85,6 +85,40 @@ export interface RelayResult {
   nextRetryAt: Date | null;
 }
 
+/** Handles one locked row inside the caller's transaction. Returns true on success. */
+async function processRow(
+  tx: Prisma.TransactionClient,
+  row: TransactionalOutbox,
+): Promise<boolean> {
+  try {
+    await handle(row);
+    await tx.transactionalOutbox.update({
+      where: { id: row.id },
+      data: {
+        status: 'PROCESSED',
+        processedAt: new Date(),
+        attempts: { increment: 1 },
+        lastError: null,
+      },
+    });
+    return true;
+  } catch (err) {
+    const attempts = row.attempts + 1;
+    const message = (err as Error).message.slice(0, 1000);
+    await tx.transactionalOutbox.update({
+      where: { id: row.id },
+      data: {
+        attempts,
+        lastError: message,
+        status: attempts >= MAX_OUTBOX_ATTEMPTS ? 'FAILED' : 'PENDING',
+        availableAt: new Date(Date.now() + retryDelayMs(attempts, 1000, 5 * 60_000)),
+      },
+    });
+    logger.warn({ outboxId: row.id, attempts, err: message }, 'outbox event failed; will retry');
+    return false;
+  }
+}
+
 /**
  * Processes pending outbox rows. Rows are claimed with
  * FOR UPDATE SKIP LOCKED, so the API and any number of workers can relay
@@ -103,36 +137,8 @@ export async function relayOutbox(limit = 50): Promise<RelayResult> {
           LIMIT ${limit}
           FOR UPDATE SKIP LOCKED`;
         for (const row of rows) {
-          try {
-            await handle(row);
-            await tx.transactionalOutbox.update({
-              where: { id: row.id },
-              data: {
-                status: 'PROCESSED',
-                processedAt: new Date(),
-                attempts: { increment: 1 },
-                lastError: null,
-              },
-            });
-            processed++;
-          } catch (err) {
-            const attempts = row.attempts + 1;
-            const message = (err as Error).message.slice(0, 1000);
-            failed++;
-            await tx.transactionalOutbox.update({
-              where: { id: row.id },
-              data: {
-                attempts,
-                lastError: message,
-                status: attempts >= MAX_OUTBOX_ATTEMPTS ? 'FAILED' : 'PENDING',
-                availableAt: new Date(Date.now() + retryDelayMs(attempts, 1000, 5 * 60_000)),
-              },
-            });
-            logger.warn(
-              { outboxId: row.id, attempts, err: message },
-              'outbox event failed; will retry',
-            );
-          }
+          if (await processRow(tx, row)) processed++;
+          else failed++;
         }
         return rows.length;
       },
@@ -147,4 +153,24 @@ export async function relayOutbox(limit = 50): Promise<RelayResult> {
     select: { availableAt: true },
   });
   return { processed, failed, nextRetryAt: next?.availableAt ?? null };
+}
+
+/**
+ * Publishes one specific event and reports whether it is now processed.
+ * Unlike relayOutbox it *waits* for the row lock, so if a concurrent relay
+ * (another request or a worker) is already publishing this row, the caller
+ * sees the final outcome instead of a false "not queued".
+ */
+export async function relayOutboxEvent(id: string): Promise<boolean> {
+  return prisma.$transaction(
+    async (tx) => {
+      const [row] = await tx.$queryRaw<TransactionalOutbox[]>`
+        SELECT * FROM "transactional_outbox" WHERE "id" = ${id}::uuid FOR UPDATE`;
+      if (!row) return false;
+      if (row.status === 'PROCESSED') return true;
+      if (row.status !== 'PENDING') return false;
+      return processRow(tx, row);
+    },
+    { timeout: 120_000, maxWait: 10_000 },
+  );
 }
