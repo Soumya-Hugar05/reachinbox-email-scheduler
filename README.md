@@ -238,9 +238,9 @@ Runs executed on 2026-12-14 in this repository on Windows 11 (Docker Desktop), a
 | Playwright e2e (mocked API) | **8 / 8 passed** (4 flows × desktop + mobile) |
 | Live manual test by the owner | **Passed**: Google sign-in, Ethereal sending with multiple senders, CSV scheduling, previews, search, Slack connect + test message, and limit 2/hour with 5 recipients → 2 sent, 3 moved, automatic Slack alert |
 | Typecheck and ESLint (backend + frontend) | Clean |
-| Docker images (backend, frontend) | Build successfully (backend image last built before the Nodemailer upgrade; `npm run app:up` rebuilds it) |
+| Full Docker app (`npm run app:up`, rebuilt with Nodemailer 10.6.7 and the rate-limit fix) | **Running and verified**: PostgreSQL, Redis, Elasticsearch and API healthy; migrations applied; existing data, sessions and Slack connection preserved; Elasticsearch in sync with PostgreSQL (10 / 10); 0 errors in API and worker logs; no credentials in logs. The Docker worker sent the 2 emails that an earlier campaign had moved into the next hour exactly at the window start (15:00:02 and 15:00:04 UTC, 2 s apart, Ethereal previews) and moved the 5th to the following hour. The owner confirmed in the browser: login and session, preserved data, Bull Board, Slack test message and search |
 
-**Not run:** the full Docker `app` profile end-to-end with a real Google login, Slack disconnect/reconnect against real Slack (covered by integration tests with a Slack test double), and Playwright against the real backend (the e2e suite uses a mocked API).
+**Not run:** a new campaign scheduled through the Docker app with its own Slack alert (the rate-limit alert path was verified live in development mode, and the Slack test message through Docker), Slack disconnect/reconnect is verified live in development mode only, and Playwright runs against a mocked API rather than the real backend.
 
 ## Requirement mapping
 

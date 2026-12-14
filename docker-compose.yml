@@ -96,6 +96,9 @@ services:
     command: ['node', 'dist/server.js']
     env_file: ./backend/.env
     environment:
+      # The image contains production dependencies only; backend/.env is shared with
+      # local development (NODE_ENV=development), so force production here.
+      NODE_ENV: production
       DATABASE_URL: postgresql://${POSTGRES_USER:-reachinbox}:${POSTGRES_PASSWORD:-reachinbox_dev_password}@postgres:5432/${POSTGRES_DB:-reachinbox}?schema=public
       REDIS_URL: redis://redis:6379
       ELASTICSEARCH_URL: http://elasticsearch:9200
@@ -125,6 +128,9 @@ services:
     command: ['node', 'dist/worker.js']
     env_file: ./backend/.env
     environment:
+      # The image contains production dependencies only; backend/.env is shared with
+      # local development (NODE_ENV=development), so force production here.
+      NODE_ENV: production
       DATABASE_URL: postgresql://${POSTGRES_USER:-reachinbox}:${POSTGRES_PASSWORD:-reachinbox_dev_password}@postgres:5432/${POSTGRES_DB:-reachinbox}?schema=public
       REDIS_URL: redis://redis:6379
       ELASTICSEARCH_URL: http://elasticsearch:9200
