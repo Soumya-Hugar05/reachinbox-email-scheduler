@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { decrypt, encrypt, signPayload, verifyPayload } from '../../src/utils/crypto.js';
-import { classifySmtpError } from '../../src/integrations/smtp/smtpClient.js';
+import { assertSmtpHostAllowed, classifySmtpError } from '../../src/integrations/smtp/smtpClient.js';
 
 describe('credential encryption', () => {
   it('round-trips and never produces the same ciphertext twice', () => {
@@ -76,5 +76,18 @@ describe('SMTP error classification', () => {
   });
   it('unknown errors are treated conservatively as ambiguous', () => {
     expect(classifySmtpError(err({})).kind).toBe('AMBIGUOUS');
+  });
+});
+
+describe('SMTP host allowlist', () => {
+  it('allows any host when the list is empty', () => {
+    expect(() => assertSmtpHostAllowed('smtp.example.com', [])).not.toThrow();
+  });
+
+  it('allows listed hosts (case-insensitive) and rejects the rest', () => {
+    const allowed = ['smtp.ethereal.email'];
+    expect(() => assertSmtpHostAllowed('SMTP.Ethereal.Email', allowed)).not.toThrow();
+    expect(() => assertSmtpHostAllowed('192.168.1.10', allowed)).toThrow(/not allowed/);
+    expect(() => assertSmtpHostAllowed('host.docker.internal', allowed)).toThrow(/not allowed/);
   });
 });

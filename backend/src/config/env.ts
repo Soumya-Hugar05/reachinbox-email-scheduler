@@ -81,6 +81,9 @@ export const envSchema = z
     SMTP_SECURE: bool.default(false),
     SMTP_USER: optionalString,
     SMTP_PASS: optionalString,
+    // Comma-separated SMTP hosts senders may use (e.g. smtp.ethereal.email on a
+    // public demo). Empty = any host.
+    SMTP_ALLOWED_HOSTS: csv,
 
     // --- Google OAuth (required to sign in) ---
     GOOGLE_CLIENT_ID: optionalString,

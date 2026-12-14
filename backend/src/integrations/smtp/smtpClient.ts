@@ -95,7 +95,19 @@ export function classifySmtpError(err: unknown, dataStarted?: boolean): SmtpSend
   return new SmtpSendError(preData ? 'TRANSIENT' : 'AMBIGUOUS', code, message, responseCode);
 }
 
+/** Rejects SMTP hosts outside SMTP_ALLOWED_HOSTS (when the list is set). */
+export function assertSmtpHostAllowed(host: string, allowed = env.SMTP_ALLOWED_HOSTS): void {
+  if (allowed.length > 0 && !allowed.includes(host.trim().toLowerCase())) {
+    throw new SmtpSendError(
+      'PERMANENT',
+      'HOST_NOT_ALLOWED',
+      `SMTP host ${host} is not allowed on this server (allowed: ${allowed.join(', ')})`,
+    );
+  }
+}
+
 function openConnection(creds: SmtpCredentials): SMTPConnection {
+  assertSmtpHostAllowed(creds.host);
   const local = creds.host === '127.0.0.1' || creds.host === 'localhost';
   const conn = new SMTPConnection({
     host: creds.host,

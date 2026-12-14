@@ -56,6 +56,11 @@ export function LoginPage() {
           </div>
         </div>
         <p className="mt-4 text-center text-xs text-ink-3">You will be redirected to Google to sign in securely.</p>
+        <p className="mt-2 text-center text-xs text-ink-3">
+          <a href="/privacy.html" className="underline hover:text-ink">Privacy Policy</a>
+          {' · '}
+          <a href="/terms.html" className="underline hover:text-ink">Terms of Service</a>
+        </p>
       </div>
     </div>
   );

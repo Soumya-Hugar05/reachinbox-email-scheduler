@@ -6,6 +6,8 @@ A full-stack email scheduler: users sign in with Google, upload a recipient list
 - **Frontend:** React 19, Vite, TypeScript, Tailwind CSS v4, React Router, TanStack Query, Lucide, Papa Parse
 - **Tests:** Vitest, Supertest, Testing Library, Playwright, plus load and restart-recovery scripts
 
+**Live demo:** https://reachinbox.tail8e5a0e.ts.net (sign in with any Google account; see [Public demo deployment](#public-demo-deployment)).
+
 > **Status, stated plainly**
 > - The Figma file returned HTTP 403 and **could not be inspected**. The UI uses a neutral placeholder design built on central design tokens (`frontend/src/index.css`). It does **not** claim to match Figma. Share screenshots or exports of the frames and the tokens and layout can be aligned.
 > - Google OAuth and Slack OAuth were **verified live** with real credentials on 2026-12-14: Google sign-in, Slack connect, Slack test message and an automatic rate-limit alert in a real Slack channel (see [Test results](#test-results)).
@@ -23,6 +25,7 @@ A full-stack email scheduler: users sign in with Google, upload a recipient list
 7. [Testing](#testing)
 8. [Test results](#test-results)
 9. [Requirement mapping](#requirement-mapping)
+10. [Public demo deployment](#public-demo-deployment)
 10. [Security](#security)
 11. [Known limitations](#known-limitations)
 12. [Project layout](#project-layout)
@@ -267,6 +270,29 @@ Runs executed on 2026-12-14 in this repository on Windows 11 (Docker Desktop), a
 | Figma match | `frontend/src/index.css` tokens | **Not verified**: Figma returned 403 |
 | Load test 1,000+ emails | `backend/scripts/load-test.ts` | Run, see results |
 | Docker Compose with persistent volumes | `docker-compose.yml` | Images build; infrastructure used by all tests |
+
+## Public demo deployment
+
+The hosted demo is the Docker Compose stack in this repository, running on the developer's computer and published over HTTPS with [Tailscale Funnel](https://tailscale.com/kb/1223/funnel) at a stable `*.ts.net` address. Reviewers need nothing installed. Availability depends on that computer being on and online.
+
+```bash
+# deploy/public.env (git-ignored) holds only non-secret values; secrets stay in backend/.env
+cp deploy/public.env.example deploy/public.env      # set PUBLIC_URL
+docker compose -f docker-compose.yml -f deploy/docker-compose.public.yml \
+  --env-file deploy/public.env --profile app up -d --build
+tailscale funnel --bg http://127.0.0.1:5173          # one-time; persists across reboots
+```
+
+`deploy/docker-compose.public.yml` layers on the main file (which is unchanged for local use) and:
+
+- binds PostgreSQL, Redis, Elasticsearch, the API and nginx to `127.0.0.1` only; Funnel exposes just the nginx front door;
+- sets `NODE_ENV=production`, one public origin for `FRONTEND_URL`, `API_PUBLIC_URL` and both OAuth callbacks, `TRUST_PROXY=true` and Secure cookies;
+- restricts SMTP to `smtp.ethereal.email` (`SMTP_ALLOWED_HOSTS`, enforced for new and existing senders) and lowers demo limits (1,000 recipients per campaign, 2,000 pending emails per user);
+- mounts `deploy/nginx.public.conf`, which forwards the visitor's real IP and HTTPS scheme and adds HSTS.
+
+Google OAuth is published (scopes `openid email profile` only, so any Google account can sign in without app verification). Public pages: [Privacy Policy](https://reachinbox.tail8e5a0e.ts.net/privacy.html), [Terms of Service](https://reachinbox.tail8e5a0e.ts.net/terms.html).
+
+**Verified through the public URL (via the Funnel internet ingress) on 2026-12-14:** pages and `/api/health` 200; unauthenticated API and `/admin/queues` 401; OAuth state cookie `HttpOnly; Secure; SameSite=Lax`; HSTS; Google redirect uses the public callback; scheduling two emails sent both through Ethereal; Elasticsearch search found them; Slack status ACTIVE and test message delivered; a non-Ethereal SMTP host rejected; state-changing request without CSRF token 403; logout invalidates the session. Existing data, Docker volumes and delayed BullMQ jobs were preserved (backed up beforehand to the git-ignored `backups/`).
 
 ## Security
 

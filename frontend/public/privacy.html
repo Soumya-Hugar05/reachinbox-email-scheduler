@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Privacy Policy · ReachInbox</title><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/_legal.css"></head>
+<body><main>
+<nav><a href="/">← ReachInbox</a> · <a href="/terms.html">Terms of Service</a></nav>
+<h1>Privacy Policy</h1>
+<p class="meta">Effective 14 December 2026</p>
+
+<p>ReachInbox is an email-scheduling demo built by Soumya Hugar as an internship assignment for Outbox Labs. This policy describes exactly what the application stores and why. It is a demonstration service, not a commercial product.</p>
+
+<h2>Information we collect</h2>
+<ul>
+<li><strong>Google account details.</strong> Sign-in uses Google OAuth with only the <code>openid</code>, <code>email</code> and <code>profile</code> scopes. We store your Google account ID, email address, name and profile-picture URL. We cannot read your Gmail, contacts, Drive or any other Google data.</li>
+<li><strong>Session data.</strong> When you sign in we store a hash of your session token, an anti-CSRF token, your browser's user-agent string, your IP address, and session timestamps. Sessions expire after 7 days; signing out deletes the session.</li>
+<li><strong>Sender accounts.</strong> SMTP host, port, username and sender address. SMTP passwords are encrypted (AES-256-GCM) before storage. On this public demo only Ethereal test accounts (<code>smtp.ethereal.email</code>) are permitted; Ethereal captures messages and never delivers them to real inboxes.</li>
+<li><strong>Campaigns and emails.</strong> Subject, body, recipient addresses, schedule, delivery status, SMTP responses, error messages and Ethereal preview links. This data is also indexed in a search engine (Elasticsearch) so you can search your emails.</li>
+<li><strong>Slack (optional).</strong> If you connect Slack: workspace name and ID, channel name, connection status, and the incoming-webhook URL and access token, both encrypted. ReachInbox posts only rate-limit alerts (sender address and limit details) and test messages you request.</li>
+<li><strong>Server logs.</strong> Operational logs record requests and errors. Cookies and authorization headers are redacted from logs. Logs are kept locally by Docker on the same computer.</li>
+</ul>
+
+<h2>Cookies</h2>
+<p>We use only essential cookies: an HttpOnly, Secure session cookie that keeps you signed in, and a short-lived cookie that protects the Google sign-in flow. There are no analytics, advertising or third-party tracking cookies or scripts.</p>
+
+<h2>How we use information</h2>
+<p>Solely to operate the features you use: signing you in, scheduling and sending your test emails, showing their status, searching them, and sending the Slack alerts you enable. We do not sell, rent or share your data for advertising, and we do not use it for any purpose unrelated to the service.</p>
+
+<h2>Services involved</h2>
+<ul>
+<li><strong>Google</strong> – sign-in (<a href="https://policies.google.com/privacy">Google Privacy Policy</a>).</li>
+<li><strong>Ethereal (Nodemailer)</strong> – test SMTP service. The emails you schedule (sender, recipients, subject and body) are transmitted to and stored by Ethereal, where they can be viewed through the preview links shown in the app; they are not delivered to real inboxes.</li>
+<li><strong>Slack</strong> – only if you connect it; alert messages are posted to the channel you choose (<a href="https://slack.com/trust/privacy/privacy-policy">Slack Privacy Policy</a>).</li>
+<li><strong>Tailscale Funnel</strong> – makes this demo reachable over HTTPS. Tailscale relays the encrypted connection; HTTPS is terminated on the developer's computer.</li>
+</ul>
+
+<h2>Storage and security</h2>
+<p>The application, its PostgreSQL database, Redis queue and Elasticsearch search index all run in Docker on the developer's personal computer; no cloud database or hosting provider stores your data. Connections use HTTPS; the database, Redis and search services are not reachable from the network; credentials are encrypted at rest; each user can access only their own data.</p>
+
+<h2>Retention and deletion</h2>
+<p>Data is kept while the demo is running and will be deleted, including backups, when the evaluation period ends. Local backups of the database and queue are kept on the same computer for recovery only. In the app you can sign out (deletes your session), disconnect Slack, and remove senders (a removed sender is hidden and no longer used, but its record is kept so past emails stay consistent). To have your account and all associated data permanently deleted, including from backups, email the contact address below; requests are handled within 7 days. Emails already captured by Ethereal or alerts already posted to Slack are held by those services under their own policies.</p>
+
+<h2>Children</h2>
+<p>The service is not intended for anyone under 16.</p>
+
+<h2>Changes</h2>
+<p>Updates will be posted on this page with a new effective date.</p>
+
+<h2>Contact</h2>
+<p>Soumya Hugar – <a href="mailto:soumyahugar350@gmail.com">soumyahugar350@gmail.com</a></p>
+</main></body></html>

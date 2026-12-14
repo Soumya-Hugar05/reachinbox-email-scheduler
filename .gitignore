@@ -32,3 +32,7 @@ load-test-report*.json
 .idea/
 .DS_Store
 Thumbs.db
+
+# Public demo settings (deploy/public.env.example is the template)
+deploy/public.env
+backups/
