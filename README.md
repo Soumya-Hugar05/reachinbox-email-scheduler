@@ -2,13 +2,13 @@
 
 A full-stack email scheduler: users sign in with Google, upload a recipient list, and schedule a campaign. Emails are sent over SMTP (Ethereal for testing) by BullMQ workers with per-sender hourly limits, a minimum gap between sends, restart recovery and Slack alerts when a limit is hit.
 
-- **Backend:** Node 22, TypeScript (strict), Express 5, PostgreSQL + Prisma, BullMQ + Redis, Nodemailer, Elasticsearch, Bull Board, Zod
+- **Backend:** Node 22, TypeScript (strict), Express 5, PostgreSQL + Prisma, BullMQ + Redis, Nodemailer 10, Elasticsearch, Bull Board, Zod
 - **Frontend:** React 19, Vite, TypeScript, Tailwind CSS v4, React Router, TanStack Query, Lucide, Papa Parse
 - **Tests:** Vitest, Supertest, Testing Library, Playwright, plus load and restart-recovery scripts
 
 > **Status, stated plainly**
 > - The Figma file returned HTTP 403 and **could not be inspected**. The UI uses a neutral placeholder design built on central design tokens (`frontend/src/index.css`). It does **not** claim to match Figma. Share screenshots or exports of the frames and the tokens and layout can be aligned.
-> - Google OAuth and Slack OAuth are fully implemented against the real providers, but they **have not been exercised end-to-end with real credentials** in this environment, because none were available. Everything else listed under [Test results](#test-results) was actually run.
+> - Google OAuth and Slack OAuth were **verified live** with real credentials on 2026-12-14: Google sign-in, Slack connect, Slack test message and an automatic rate-limit alert in a real Slack channel (see [Test results](#test-results)).
 
 ---
 
@@ -225,27 +225,28 @@ The integration tests use the `reachinbox_test` database, Redis DB 1 and `test_`
 
 ## Test results
 
-Runs executed on 2026-12-14 in this repository on Windows 11 (Docker Desktop):
+Runs executed on 2026-12-14 in this repository on Windows 11 (Docker Desktop), after the Nodemailer 10.6.7 upgrade and the rate-limit fix (see `docs/PROGRESS.md`):
 
 | Suite | Result |
 |---|---|
 | Backend unit | **58 / 58 passed** |
-| Backend integration (API 17, worker 16, search + Slack 13) | **46 / 46 passed** |
-| Live Ethereal | **2 / 2 passed**: real send accepted with `250` and a preview URL; bad credentials classified as a permanent failure |
-| Load test (1,000 emails, 5 senders, hourly limit 150, 3 workers × concurrency 10) | **11 / 11 checks passed**. Scheduling over HTTP: 310 ms. 750 sent exactly once (≈ 43 /s) and 250 moved to the next UTC hour as `RATE_LIMITED`, 0 failed, 0 duplicates. 1,000 documents in Elasticsearch |
-| Restart-recovery test (with container restarts) | **Passed**: all emails sent exactly once after worker crashes and PostgreSQL, Redis and Elasticsearch restarts; duplicate jobs caused no resends |
+| Backend integration (API 17, worker 18, search + Slack 13) | **48 / 48 passed**, including 2 regression tests for idempotent rate-limit reservations |
+| Live Ethereal (with Nodemailer 10.6.7) | **2 / 2 passed**: real send accepted with `250` and a preview URL; bad credentials classified as a permanent failure |
+| Load test (1,000 emails, 5 senders, hourly limit 150, 3 workers × concurrency 10) | **11 / 11 checks passed**. Scheduling over HTTP: 355 ms. 750 sent exactly once and 250 moved to the next UTC hour as `RATE_LIMITED`, 0 failed, 0 duplicates. 1,000 documents in Elasticsearch. Throughput 17–43 emails/s depending on machine load (17/s while the development stack was also running) |
+| Restart-recovery test | **10 / 10 checks passed** (worker crashes, delayed jobs kept, exactly-once sending, overdue emails, minimum gap). The variant that also restarts the PostgreSQL, Redis and Elasticsearch containers passed earlier the same day |
 | Frontend unit and component | **44 / 44 passed** |
 | Playwright e2e (mocked API) | **8 / 8 passed** (4 flows × desktop + mobile) |
+| Live manual test by the owner | **Passed**: Google sign-in, Ethereal sending with multiple senders, CSV scheduling, previews, search, Slack connect + test message, and limit 2/hour with 5 recipients → 2 sent, 3 moved, automatic Slack alert |
 | Typecheck and ESLint (backend + frontend) | Clean |
-| Docker images (backend, frontend) | Build successfully |
+| Docker images (backend, frontend) | Build successfully (backend image last built before the Nodemailer upgrade; `npm run app:up` rebuilds it) |
 
-**Not run:** Google and Slack OAuth against the real providers (no credentials were available), and the full Docker `app` profile end-to-end with a real Google login.
+**Not run:** the full Docker `app` profile end-to-end with a real Google login, Slack disconnect/reconnect against real Slack (covered by integration tests with a Slack test double), and Playwright against the real backend (the e2e suite uses a mocked API).
 
 ## Requirement mapping
 
 | Requirement | Where | Verified by |
 |---|---|---|
-| Google OAuth login, profile in header | `backend/src/integrations/google`, `controllers/authController.ts`, `frontend/src/layouts/DashboardLayout.tsx` | Session/CSRF integration tests; login page tests. **Real Google flow not tested** (no credentials) |
+| Google OAuth login, profile in header | `backend/src/integrations/google`, `controllers/authController.ts`, `frontend/src/layouts/DashboardLayout.tsx` | Session/CSRF integration tests; login page tests; **verified live** with a real Google account |
 | Schedule via API with delay and hourly limit | `services/scheduleService.ts`, `validators/schemas.ts` | `api.test.ts` |
 | CSV/TXT upload | `frontend/src/utils/recipients.ts`, `components/RecipientUpload.tsx` | `recipients.test.ts`, `ComposePage.test.tsx`, e2e |
 | PostgreSQL models and statuses | `backend/prisma/schema.prisma` | Migrations, integration tests |
@@ -256,9 +257,9 @@ Runs executed on 2026-12-14 in this repository on Windows 11 (Docker Desktop):
 | `DELIVERY_UNKNOWN` | `integrations/smtp/smtpClient.ts` | `worker.test.ts` (ambiguous after DATA) |
 | `WORKER_CONCURRENCY` | `worker.ts` | Load test (3 × 10) |
 | `MIN_SEND_DELAY_MS` across workers | `services/rateLimiter.ts` (Lua) | `worker.test.ts` minimum-delay test |
-| Hourly limit per sender, overflow to next window | `services/rateLimiter.ts` | `worker.test.ts`, load test (750 / 250) |
-| Slack alert on rate limit | `services/notificationService.ts`, `workers/slackProcessor.ts` | `slack.test.ts` (Slack HTTP test double). **Real Slack not tested** |
-| Slack connect / disconnect / reconnect / status / test | `services/slackService.ts`, `pages/SettingsPage.tsx` | `slack.test.ts` |
+| Hourly limit per sender, overflow to next window | `services/rateLimiter.ts` | `worker.test.ts` (incl. idempotent-reservation regression tests), load test (750 / 250), verified live |
+| Slack alert on rate limit | `services/notificationService.ts`, `workers/slackProcessor.ts` | `slack.test.ts` (Slack test double); **verified live**: limit 2/hour, 5 recipients → 2 sent, 3 moved, alert posted to the Slack channel |
+| Slack connect / disconnect / reconnect / status / test | `services/slackService.ts`, `pages/SettingsPage.tsx` | `slack.test.ts`; connect and test message **verified live** |
 | Ethereal, multiple senders, encrypted credentials | `services/senderService.ts`, `utils/crypto.ts` | Live Ethereal test, `crypto-smtp` unit tests, API test (no credentials in responses) |
 | Elasticsearch search with user isolation | `integrations/elasticsearch`, `services/searchSync.ts` | `search.test.ts` |
 | Bull Board protected at `/admin/queues` | `routes/adminRoutes.ts` | `api.test.ts` (401 / 403 / 200) |
@@ -276,11 +277,12 @@ Runs executed on 2026-12-14 in this repository on Windows 11 (Docker Desktop):
 - Helmet; strict CORS to `FRONTEND_URL`; Redis-backed rate limiting on the API, auth and schedule routes; Zod validation of every input; request size limits.
 - Bull Board is read-only and restricted to `ADMIN_EMAILS`.
 - No credentials in the repository. `.env` files are git-ignored, and the staged diff is scanned for secrets before each commit.
+- Dependencies: the frontend has no known advisories. Nodemailer was upgraded to 10.6.7, which fixes all published Nodemailer advisories. `npm audit` still reports advisories for **Prisma 6.19.3** through its CLI configuration loader (`@prisma/config` → `effect`, `deepmerge-ts`: ReDoS and stack exhaustion when parsing crafted configuration). They affect the `prisma` CLI used for migrations, not request handling, and no user input reaches it. The fix is a major upgrade to Prisma 7, left as follow-up work.
 
 ## Known limitations
 
 - **No exactly-once delivery.** If the connection drops after the message data was sent, the email is marked `DELIVERY_UNKNOWN` rather than risking a duplicate. A human decides whether to resend it.
-- Failed SMTP attempts consume rate-limit capacity, because the slot is reserved before sending.
+- Each email holds at most one counted slot per rate-limit window: a retry after a temporary SMTP failure reuses the slot it already holds in that window. If the retry falls into a later window it is counted there. An attempt that reached the SMTP server therefore always counts towards the limit of its window.
 - Send order within a campaign is approximately, not strictly, preserved when several workers run concurrently.
 - A Slack alert is sent when a window that is currently open fills up. When jobs are pushed into a future window that will also be full, no separate alert is sent for that future window.
 - The compose summary's "last send" time is an estimate, because other campaigns on the same sender share its capacity.

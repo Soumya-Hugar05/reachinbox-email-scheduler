@@ -253,6 +253,26 @@ describe('email worker', () => {
     expect(email.failureReason).toBeNull();
   });
 
+  it('a retried email reuses its own slot: limit stays exact and nobody is pushed out', async () => {
+    // Regression: the retry after a transient failure used to reserve (and
+    // count) a second slot, so one fewer email fit into the hour.
+    smtp.queue = ['transient'];
+    await setup({ recipients: 3, hourlyLimit: 2 });
+    workers.push(startEmailWorker({ config: { minSendDelayMs: 0, retryBaseMs: 300 } }));
+    await waitFor(
+      () => statusCounts(),
+      (c) => c.SENT === 2 && c.RATE_LIMITED === 1,
+      { timeoutMs: 15_000 },
+    );
+    await new Promise((r) => setTimeout(r, 300));
+    expect(await statusCounts()).toEqual({ SENT: 2, RATE_LIMITED: 1 });
+    const retried = await prisma.scheduledEmail.findFirstOrThrow({ where: { attemptCount: 2 } });
+    expect(retried.status).toBe('SENT');
+    const limited = await prisma.scheduledEmail.findFirstOrThrow({ where: { status: 'RATE_LIMITED' } });
+    expect(limited.attemptCount).toBe(0);
+    expect(limited.failureReason).toBeNull();
+  });
+
   it('transient failures stop after MAX attempts (bounded retries)', async () => {
     smtp.behaviour = 'transient';
     await setup({ recipients: 1 });
@@ -407,6 +427,32 @@ describe('email worker', () => {
 });
 
 describe('rate limiter (Lua, Redis-atomic)', () => {
+  it('reservations are idempotent per email: re-running a job never counts twice', async () => {
+    const limiter = new RateLimiter(sharedRedis(), 3_600_000);
+    const scope = {
+      senderId: 'idem-sender',
+      campaignId: 'idem-campaign',
+      senderGapMs: 0,
+      campaignGapMs: 0,
+      senderLimit: 2,
+      campaignLimit: 2,
+    };
+    const first = await Promise.all(Array.from({ length: 5 }, () => limiter.reserve(scope, 0, 'email-a')));
+    expect(new Set(first.map((r) => r.slot)).size).toBe(1);
+    expect(await limiter.usage('idem-sender', first[0]!.now)).toBe(1);
+    // A second email still fits; a third is moved to the next window.
+    const b = await limiter.reserve(scope, 0, 'email-b');
+    const c = await limiter.reserve(scope, 0, 'email-c');
+    expect(Math.floor(b.slot! / 3_600_000)).toBe(Math.floor(b.now / 3_600_000));
+    expect(Math.floor(c.slot! / 3_600_000)).toBe(Math.floor(c.now / 3_600_000) + 1);
+    expect(c.limited?.scope).toBe('SENDER');
+    // Re-running the moved email returns the same next-window slot, still flagged.
+    const c2 = await limiter.reserve(scope, 0, 'email-c');
+    expect(c2.slot).toBe(c.slot);
+    expect(c2.limited?.scope).toBe('SENDER');
+    expect(await limiter.usage('idem-sender', c.slot!)).toBe(1);
+  });
+
   it('concurrent reservations never exceed the limit and are spaced by the gap', async () => {
     const limiter = new RateLimiter(sharedRedis(), 3_600_000);
     const scope = {

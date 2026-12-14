@@ -29,6 +29,19 @@ local cLimit = tonumber(ARGV[4])
 local windowMs = tonumber(ARGV[5])
 local maxWindows = tonumber(ARGV[8])
 local minSlot = tonumber(ARGV[9])
+-- Idempotency: an email holds at most one counted slot per window. A job that
+-- runs again (retry after a transient failure, stalled-job recovery, lost job
+-- data) gets its existing reservation back instead of being counted twice.
+local emailKey = KEYS[3]
+if emailKey ~= '' then
+  local existing = redis.call('GET', emailKey)
+  if existing then
+    local es, escope, ewin = string.match(existing, '^(%-?%d+),(%a*),(%-?%d+)$')
+    if es and math.floor(tonumber(es) / windowMs) >= math.floor(now / windowMs) then
+      return {es, string.format('%d', now), escope, ewin, '0'}
+    end
+  end
+end
 local slot = math.max(now, minSlot, tonumber(redis.call('GET', KEYS[1]) or '0'), tonumber(redis.call('GET', KEYS[2]) or '0'))
 local limitedScope = ''
 local limitedWindow = -1
@@ -58,6 +71,9 @@ for i = 1, maxWindows do
     redis.call('PEXPIREAT', cKey, expireAt)
     redis.call('SET', KEYS[1], string.format('%d', slot + sGap), 'PX', sGap + windowMs)
     redis.call('SET', KEYS[2], string.format('%d', slot + cGap), 'PX', cGap + windowMs)
+    if emailKey ~= '' then
+      redis.call('SET', emailKey, string.format('%d,%s,%d', slot, limitedScope, limitedWindow), 'PX', expireAt - now)
+    end
     return {string.format('%d', slot), string.format('%d', now), limitedScope, string.format('%d', limitedWindow), string.format('%d', sCount + 1)}
   end
   if limitedWindow < 0 then
@@ -125,13 +141,19 @@ export class RateLimiter {
     };
   }
 
-  async reserve(scope: SendScope, notBefore = 0): Promise<Reservation> {
+  /**
+   * Reserves a send slot. With `emailId`, the reservation is idempotent: an
+   * email already holding a slot in the current or a later window gets that
+   * slot back and is not counted against the limit again.
+   */
+  async reserve(scope: SendScope, notBefore = 0, emailId?: string): Promise<Reservation> {
     const k = this.keys(scope);
     const res = (await this.redis.eval(
       RESERVE_LUA,
-      2,
+      3,
       k.senderNext,
       k.campaignNext,
+      emailId ? `${this.prefix}:email:{${emailId}}` : '',
       scope.senderGapMs,
       scope.campaignGapMs,
       scope.senderLimit,

@@ -154,7 +154,7 @@ export function createEmailProcessor(deps: EmailProcessorDeps) {
     }
 
     if (!reservationUsable) {
-      const r = await rateLimiter.reserve(scope);
+      const r = await rateLimiter.reserve(scope, 0, emailId);
       // Notify only when the *current* window is full. Reservations that skip
       // future windows (long backlogs) do not announce limits for hours that
       // have not started yet.
