@@ -60,8 +60,8 @@ function SendersSection() {
                   {s.smtpHost}:{s.smtpPort} · max {s.effectiveHourlyLimit}/hour · verified {formatDateTime(s.verifiedAt)}
                 </p>
               </div>
-              {s.isEthereal && (
-                <a href="https://ethereal.email/login" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[13px] text-info hover:underline">
+              {s.isEthereal && s.etherealInboxUrl && (
+                <a href={s.etherealInboxUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[13px] text-info hover:underline">
                   Ethereal inbox <ExternalLink className="size-3.5" />
                 </a>
               )}

@@ -1,0 +1,23 @@
+{
+  "name": "reachinbox-scheduler",
+  "private": true,
+  "description": "Convenience scripts. The backend and frontend are separate npm projects.",
+  "scripts": {
+    "setup": "npm --prefix backend ci && npm --prefix frontend ci && node scripts/generate-secrets.mjs --write",
+    "infra:up": "docker compose up -d --wait",
+    "infra:down": "docker compose down",
+    "db:migrate": "npm --prefix backend run prisma:deploy",
+    "dev:api": "npm --prefix backend run dev",
+    "dev:worker": "npm --prefix backend run dev:worker",
+    "dev:web": "npm --prefix frontend run dev",
+    "typecheck": "npm --prefix backend run typecheck && npm --prefix frontend run typecheck",
+    "lint": "npm --prefix backend run lint && npm --prefix frontend run lint",
+    "test": "npm --prefix backend run test:all && npm --prefix frontend test",
+    "test:e2e": "npm --prefix frontend run test:e2e",
+    "test:live": "npm --prefix backend run test:live",
+    "test:load": "npm --prefix backend run load-test",
+    "test:restart": "npm --prefix backend run restart-test",
+    "app:up": "docker compose --profile app up -d --build --wait",
+    "app:down": "docker compose --profile app down"
+  }
+}

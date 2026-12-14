@@ -4,7 +4,7 @@ import { mockApi, renderWithProviders, testConfig, testUser } from '../test/util
 import { LoginPage } from './LoginPage';
 
 // Component tests against a MOCKED API (see test/utils.tsx).
-const signedOut = () => ({ status: 401, body: { error: { code: 'UNAUTHENTICATED', message: 'Sign in' } } });
+const signedOut = () => ({ status: 401, body: { error: { code: 'UNAUTHORIZED', message: 'Sign in' } } });
 
 describe('LoginPage', () => {
   afterEach(() => vi.unstubAllGlobals());

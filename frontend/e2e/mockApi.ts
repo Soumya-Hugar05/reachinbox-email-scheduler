@@ -45,8 +45,8 @@ export async function installMockApi(page: Page, initial: Partial<MockState> = {
     const key = `${req.method()} ${url.pathname}`;
     if (key === 'GET /api/config') return json(route, { data: config });
     if (key === 'GET /api/auth/me')
-      return state.signedIn ? json(route, { data: { user, csrfToken: 'csrf-e2e' } }) : json(route, { error: { code: 'UNAUTHENTICATED', message: 'Sign in' } }, 401);
-    if (!state.signedIn) return json(route, { error: { code: 'UNAUTHENTICATED', message: 'Sign in' } }, 401);
+      return state.signedIn ? json(route, { data: { user, csrfToken: 'csrf-e2e' } }) : json(route, { error: { code: 'UNAUTHORIZED', message: 'Sign in' } }, 401);
+    if (!state.signedIn) return json(route, { error: { code: 'UNAUTHORIZED', message: 'Sign in' } }, 401);
     if (key === 'POST /api/auth/logout') {
       state.signedIn = false;
       return json(route, null, 204);

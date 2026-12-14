@@ -1,0 +1,8 @@
+name,email
+Valid One,valid.one@example.com
+Upper Case,UPPER.CASE@EXAMPLE.COM
+Duplicate,upper.case@example.com
+No At Sign,not-an-email
+Double Dot,a..b@example.com
+No TLD,someone@localhost
+Quoted,"quoted@example.org"

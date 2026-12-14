@@ -13,7 +13,7 @@ import { AppError } from '../utils/errors.js';
 import { oauthCallbackQuery } from '../validators/schemas.js';
 
 function backToDashboard(res: Response, result: string): void {
-  const url = new URL('/', env.FRONTEND_URL);
+  const url = new URL('/settings', env.FRONTEND_URL);
   url.searchParams.set('slack', result);
   res.redirect(303, url.toString());
 }

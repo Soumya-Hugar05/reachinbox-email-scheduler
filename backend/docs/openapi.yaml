@@ -249,7 +249,7 @@ paths:
     get:
       summary: Slack OAuth callback (state validated server-side, single use)
       security: []
-      responses: { '303': { description: Redirect to dashboard with ?slack=connected|denied|error } }
+      responses: { '303': { description: Redirect to the dashboard settings page with ?slack=connected|denied|error } }
   /api/integrations/slack/status:
     get: { summary: Connection status (no credentials returned), responses: { '200': { description: OK } } }
   /api/integrations/slack/disconnect:
