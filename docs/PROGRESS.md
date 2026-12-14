@@ -36,7 +36,7 @@ _Last updated: 2026-12-14_
 - Automatic: all infrastructure and the API healthy, migrations applied, data preserved (users, sessions, emails, senders, Slack connection), Elasticsearch in sync (10 / 10), 0 errors in API and worker logs, no credentials in logs, `/api` and `/admin` proxied through nginx.
 - The Docker worker sent the 2 emails an earlier campaign had moved into the next hour at the window start, 2 s apart, with Ethereal previews, and moved the 5th to the following hour.
 - Confirmed by the owner in the browser: Google login and session, preserved Scheduled/Sent data, Bull Board, Slack test message, recipient search.
-- Not recorded: a new campaign scheduled through the Docker app and its own Slack alert (the database shows no campaign created through Docker).
+- **End-to-end campaign through Docker (step E), passed with a campaign limit of 1 per hour:** new Ethereal sender "Final Docker Test", 5 recipients, start 15:27 UTC. Email 1 sent via Ethereal at 15:27:02; emails 2–5 marked `RATE_LIMITED` and moved to 16:00, 17:00, 18:00 and 19:00 UTC; the automatic Slack alert (campaign limit) was recorded at 15:27:02.121 and delivered at 15:27:02.632. Cross-checked: Redis counters exactly 1 per window for sender and campaign, BullMQ 1 completed and 4 delayed (0 failed), worker log without warnings or errors. (The test was planned with a limit of 2; the campaign was submitted with 1, and the system behaved exactly as configured.)
 
 ## Needs input from the repository owner
 
@@ -44,6 +44,7 @@ _Last updated: 2026-12-14_
 |---|---|---|
 | Figma design match | Figma returned HTTP 403 | Screenshots or exports of the frames, or a note in the submission that the file was not accessible |
 | Demo recording | Must be recorded by the owner | Follow `docs/DEMO.md` |
+| Collaborator access | Invitations must be accepted | Check Settings → Collaborators on GitHub |
 
 ## Known limitations
 
