@@ -13,7 +13,7 @@ export function apiRouter(): Router {
   // ---- public ----
   r.get('/health', health.health);
   r.get('/ready', health.ready);
-  r.get('/auth/config', auth.authConfig);
+  r.get('/config', auth.authConfig);
   r.get('/auth/google', authLimiter, auth.startGoogleLogin);
   r.get('/auth/google/callback', authLimiter, auth.googleCallback);
   // State is validated server-side (see slackService), so no session is required here.

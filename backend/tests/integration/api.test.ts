@@ -54,6 +54,20 @@ describe('scheduling API (PostgreSQL + BullMQ)', () => {
     hourlyLimit: 50,
   });
 
+  it('serves public client config (limits, integration flags) without secrets', async () => {
+    const res = await request(app).get('/api/config');
+    expect(res.status).toBe(200);
+    expect(res.body.data.limits).toEqual({
+      minSendDelayMs: expect.any(Number),
+      maxEmailsPerHourPerSender: expect.any(Number),
+      maxRecipientsPerCampaign: expect.any(Number),
+      rateLimitWindowMs: expect.any(Number),
+    });
+    expect(typeof res.body.data.googleConfigured).toBe('boolean');
+    expect(typeof res.body.data.slackConfigured).toBe('boolean');
+    expect(JSON.stringify(res.body)).not.toMatch(/secret|pass|key/i);
+  });
+
   it('rejects unauthenticated requests', async () => {
     const res = await request(app).get('/api/emails/scheduled');
     expect(res.status).toBe(401);

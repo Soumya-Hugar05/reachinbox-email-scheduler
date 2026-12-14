@@ -25,9 +25,20 @@ function loginRedirect(res: Response, error: string): void {
   res.redirect(303, url.toString());
 }
 
+/** Public client configuration: which integrations are enabled and the server limits. */
 export function authConfig(_req: Request, res: Response): void {
   res.json({
-    data: { googleConfigured: isGoogleConfigured(), slackConfigured: isSlackConfigured() },
+    data: {
+      googleConfigured: isGoogleConfigured(),
+      slackConfigured: isSlackConfigured(),
+      limits: {
+        minSendDelayMs: env.MIN_SEND_DELAY_MS,
+        maxEmailsPerHourPerSender: env.MAX_EMAILS_PER_HOUR_PER_SENDER,
+        maxRecipientsPerCampaign: env.MAX_RECIPIENTS_PER_CAMPAIGN,
+        rateLimitWindowMs: env.RATE_LIMIT_WINDOW_MS,
+      },
+      defaultSenderAvailable: Boolean(env.SMTP_USER && env.SMTP_PASS),
+    },
   });
 }
 

@@ -61,7 +61,7 @@ export async function createSender(
 ): Promise<PublicSender> {
   let creds: SmtpCredentials;
   let email: string;
-  let isEthereal = false;
+  let isEthereal: boolean;
 
   if (input.type === 'ethereal') {
     let account;

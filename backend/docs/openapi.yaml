@@ -130,8 +130,8 @@ paths:
       summary: Readiness (PostgreSQL + Redis required; Elasticsearch reported)
       security: []
       responses: { '200': { description: Ready }, '503': { description: Not ready } }
-  /api/auth/config:
-    get: { summary: Which OAuth providers are configured, security: [], responses: { '200': { description: OK } } }
+  /api/config:
+    get: { summary: 'Public client config: configured integrations and server limits (min delay, hourly maximum, max recipients)', security: [], responses: { '200': { description: OK } } }
   /api/auth/google:
     get: { summary: Start Google OAuth (302 to Google), security: [], responses: { '302': { description: Redirect } } }
   /api/auth/google/callback:
