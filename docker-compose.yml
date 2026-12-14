@@ -1,0 +1,152 @@
+name: reachinbox
+
+# Infrastructure services start by default:
+#   docker compose up -d
+# The full application (API, worker, frontend) is behind the "app" profile:
+#   docker compose --profile app up -d --build
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-reachinbox}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-reachinbox_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-reachinbox}
+    ports:
+      # 5433 on the host avoids clashing with a locally installed PostgreSQL.
+      - '${POSTGRES_HOST_PORT:-5433}:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./scripts/postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    stop_grace_period: 30s
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    # AOF persistence (fsync every second) + RDB snapshots so delayed BullMQ jobs
+    # survive container restarts. BullMQ requires the noeviction policy.
+    command:
+      - redis-server
+      - --appendonly
+      - 'yes'
+      - --appendfsync
+      - everysec
+      - --save
+      - '60 1'
+      - --maxmemory-policy
+      - noeviction
+    ports:
+      - '${REDIS_HOST_PORT:-6379}:6379'
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    stop_grace_period: 30s
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.19.2
+    restart: unless-stopped
+    environment:
+      - discovery.type=single-node
+      # Local development only: security is disabled and the port is bound to
+      # localhost. Enable xpack security for any shared deployment.
+      - xpack.security.enabled=false
+      - xpack.ml.enabled=false
+      - ES_JAVA_OPTS=-Xms512m -Xmx512m
+      - cluster.routing.allocation.disk.threshold_enabled=false
+    ports:
+      - '127.0.0.1:${ES_HOST_PORT:-9200}:9200'
+    volumes:
+      - esdata:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ['CMD-SHELL', 'curl -fs http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=5s || exit 1']
+      interval: 10s
+      timeout: 10s
+      retries: 30
+    stop_grace_period: 60s
+
+  migrate:
+    profiles: ['app']
+    build:
+      context: ./backend
+    command: ['npx', 'prisma', 'migrate', 'deploy']
+    env_file: ./backend/.env
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-reachinbox}:${POSTGRES_PASSWORD:-reachinbox_dev_password}@postgres:5432/${POSTGRES_DB:-reachinbox}?schema=public
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: 'no'
+
+  api:
+    profiles: ['app']
+    build:
+      context: ./backend
+    command: ['node', 'dist/server.js']
+    env_file: ./backend/.env
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-reachinbox}:${POSTGRES_PASSWORD:-reachinbox_dev_password}@postgres:5432/${POSTGRES_DB:-reachinbox}?schema=public
+      REDIS_URL: redis://redis:6379
+      ELASTICSEARCH_URL: http://elasticsearch:9200
+      PORT: 4000
+    ports:
+      - '4000:4000'
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      elasticsearch:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://localhost:4000/api/health || exit 1']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    stop_grace_period: 30s
+
+  worker:
+    profiles: ['app']
+    build:
+      context: ./backend
+    command: ['node', 'dist/worker.js']
+    env_file: ./backend/.env
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-reachinbox}:${POSTGRES_PASSWORD:-reachinbox_dev_password}@postgres:5432/${POSTGRES_DB:-reachinbox}?schema=public
+      REDIS_URL: redis://redis:6379
+      ELASTICSEARCH_URL: http://elasticsearch:9200
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      elasticsearch:
+        condition: service_healthy
+    restart: unless-stopped
+    # Allows in-flight SMTP submissions to finish before the container is killed.
+    stop_grace_period: 60s
+
+  frontend:
+    profiles: ['app']
+    build:
+      context: ./frontend
+    ports:
+      - '5173:80'
+    depends_on:
+      - api
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  redisdata:
+  esdata:

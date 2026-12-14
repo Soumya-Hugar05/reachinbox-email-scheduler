@@ -1,0 +1,263 @@
+// ReachInbox email scheduler — PostgreSQL is the source of truth.
+// All DateTime columns are timestamptz and written in UTC.
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x", "debian-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum EmailStatus {
+  SCHEDULED
+  PROCESSING
+  RATE_LIMITED
+  RETRYING
+  SENT
+  FAILED
+  DELIVERY_UNKNOWN
+}
+
+enum AttemptStatus {
+  // Row written immediately before handing the message to SMTP. If a worker
+  // crashes while an attempt is SUBMITTING the delivery outcome is unknown.
+  SUBMITTING
+  ACCEPTED
+  FAILED
+  UNKNOWN
+}
+
+enum OutboxStatus {
+  PENDING
+  PROCESSED
+  FAILED
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  SKIPPED
+  FAILED
+}
+
+enum SlackConnectionStatus {
+  ACTIVE
+  REVOKED
+}
+
+model User {
+  id        String   @id @default(uuid()) @db.Uuid
+  googleId  String   @unique
+  email     String   @unique
+  name      String
+  avatarUrl String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  sessions               Session[]
+  senders                Sender[]
+  campaigns              EmailCampaign[]
+  emails                 ScheduledEmail[]
+  slackConnection        SlackConnection?
+  rateLimitNotifications RateLimitNotification[]
+
+  @@map("users")
+}
+
+model Session {
+  id         String   @id @default(uuid()) @db.Uuid
+  // SHA-256 of the opaque cookie token; the raw token is never stored.
+  tokenHash  String   @unique
+  csrfToken  String
+  userId     String   @db.Uuid
+  expiresAt  DateTime @db.Timestamptz(3)
+  lastSeenAt DateTime @default(now()) @db.Timestamptz(3)
+  userAgent  String?
+  ipAddress  String?
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+model Sender {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @db.Uuid
+  name        String
+  email       String
+  smtpHost    String
+  smtpPort    Int
+  smtpSecure  Boolean   @default(false)
+  smtpUser    String
+  // AES-256-GCM ciphertext; never returned by the API.
+  smtpPassEnc String
+  // Optional sender-level hourly cap; always clamped to the server maximum.
+  hourlyLimit Int?
+  isEthereal  Boolean   @default(false)
+  verifiedAt  DateTime? @db.Timestamptz(3)
+  archivedAt  DateTime? @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(3)
+
+  user                   User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  campaigns              EmailCampaign[]
+  emails                 ScheduledEmail[]
+  rateLimitNotifications RateLimitNotification[]
+
+  @@unique([userId, email])
+  @@index([userId, archivedAt])
+  @@map("senders")
+}
+
+model EmailCampaign {
+  id             String   @id @default(uuid()) @db.Uuid
+  userId         String   @db.Uuid
+  senderId       String   @db.Uuid
+  subject        String
+  body           String
+  startAt        DateTime @db.Timestamptz(3)
+  // Effective delay = max(requested delay, MIN_SEND_DELAY_MS).
+  delayMs        Int
+  hourlyLimit    Int
+  recipientCount Int
+  idempotencyKey String
+  // SHA-256 of the canonical request, used to reject key reuse with a different payload.
+  requestHash    String
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+
+  user   User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sender Sender           @relation(fields: [senderId], references: [id], onDelete: Restrict)
+  emails ScheduledEmail[]
+
+  @@unique([userId, idempotencyKey])
+  @@index([userId, createdAt])
+  @@map("email_campaigns")
+}
+
+model ScheduledEmail {
+  id             String      @id @default(uuid()) @db.Uuid
+  campaignId     String      @db.Uuid
+  // Denormalised owner for cheap tenant filtering on every query.
+  userId         String      @db.Uuid
+  senderId       String      @db.Uuid
+  recipient      String
+  sequence       Int
+  status         EmailStatus @default(SCHEDULED)
+  // Original scheduled time, never changed after creation.
+  scheduledAt    DateTime    @db.Timestamptz(3)
+  // Next time the email may be attempted (moves on rate limiting / retries).
+  nextEligibleAt DateTime    @db.Timestamptz(3)
+  sentAt         DateTime?   @db.Timestamptz(3)
+  attemptCount   Int         @default(0)
+  failureReason  String?
+  smtpMessageId  String?
+  previewUrl     String?
+  lockedBy       String?
+  lockedAt       DateTime?   @db.Timestamptz(3)
+  // Monotonic row version: bumped on every change, used as the Elasticsearch
+  // external version so out-of-order index writes can never regress a document.
+  version        Int         @default(1)
+  indexedVersion Int         @default(0)
+  createdAt      DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime    @updatedAt @db.Timestamptz(3)
+
+  campaign EmailCampaign  @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  user     User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sender   Sender         @relation(fields: [senderId], references: [id], onDelete: Restrict)
+  attempts EmailAttempt[]
+
+  @@unique([campaignId, recipient])
+  @@unique([campaignId, sequence])
+  @@index([userId, status, nextEligibleAt])
+  @@index([userId, status, sentAt])
+  @@index([status, nextEligibleAt])
+  @@map("scheduled_emails")
+}
+
+model EmailAttempt {
+  id            String        @id @default(uuid()) @db.Uuid
+  emailId       String        @db.Uuid
+  attemptNumber Int
+  status        AttemptStatus
+  workerId      String
+  smtpResponse  String?
+  errorCode     String?
+  errorMessage  String?
+  startedAt     DateTime      @default(now()) @db.Timestamptz(3)
+  finishedAt    DateTime?     @db.Timestamptz(3)
+
+  email ScheduledEmail @relation(fields: [emailId], references: [id], onDelete: Cascade)
+
+  @@unique([emailId, attemptNumber])
+  @@map("email_attempts")
+}
+
+model SlackConnection {
+  id             String                @id @default(uuid()) @db.Uuid
+  userId         String                @unique @db.Uuid
+  teamId         String
+  teamName       String
+  channelId      String?
+  channelName    String
+  configurationUrl String?
+  webhookUrlEnc  String
+  accessTokenEnc String?
+  scope          String
+  status         SlackConnectionStatus @default(ACTIVE)
+  lastError      String?
+  connectedAt    DateTime              @default(now()) @db.Timestamptz(3)
+  revokedAt      DateTime?             @db.Timestamptz(3)
+  updatedAt      DateTime              @updatedAt @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("slack_connections")
+}
+
+model RateLimitNotification {
+  id             String             @id @default(uuid()) @db.Uuid
+  userId         String             @db.Uuid
+  senderId       String             @db.Uuid
+  // Start of the UTC rate-limit window; one notification per sender per window.
+  windowStart    DateTime           @db.Timestamptz(3)
+  nextEligibleAt DateTime           @db.Timestamptz(3)
+  hourlyLimit    Int
+  // SENDER (sender/server cap reached) or CAMPAIGN (campaign hourly limit reached).
+  limitScope     String             @default("SENDER")
+  status         NotificationStatus @default(PENDING)
+  attempts       Int                @default(0)
+  lastError      String?
+  sentAt         DateTime?          @db.Timestamptz(3)
+  createdAt      DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime           @updatedAt @db.Timestamptz(3)
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sender Sender @relation(fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@unique([senderId, windowStart])
+  @@index([status, createdAt])
+  @@map("rate_limit_notifications")
+}
+
+model TransactionalOutbox {
+  id            String       @id @default(uuid()) @db.Uuid
+  aggregateType String
+  aggregateId   String
+  eventType     String
+  payload       Json
+  status        OutboxStatus @default(PENDING)
+  attempts      Int          @default(0)
+  lastError     String?
+  availableAt   DateTime     @default(now()) @db.Timestamptz(3)
+  processedAt   DateTime?    @db.Timestamptz(3)
+  createdAt     DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@index([status, availableAt])
+  @@map("transactional_outbox")
+}
