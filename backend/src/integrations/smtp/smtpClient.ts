@@ -222,8 +222,25 @@ export async function verifySmtp(creds: SmtpCredentials): Promise<void> {
 }
 
 /** Creates a brand-new Ethereal test inbox via Ethereal's public API. */
+/**
+ * Creates a brand-new Ethereal test account. Nodemailer caches the first
+ * account it creates for the lifetime of the process (`ETHEREAL_CACHE`,
+ * default on), so every later call would return the same mailbox. Each
+ * "New Ethereal inbox" must be a fresh account, so the cache is switched off
+ * for this call only. Nodemailer reads the setting synchronously when
+ * `createTestAccount()` is invoked, so restoring it straight away is safe.
+ */
 export async function createEtherealAccount(): Promise<SmtpCredentials & { web: string }> {
-  const account = await nodemailer.createTestAccount();
+  const previous = process.env.ETHEREAL_CACHE;
+  process.env.ETHEREAL_CACHE = 'no';
+  let pending: ReturnType<typeof nodemailer.createTestAccount>;
+  try {
+    pending = nodemailer.createTestAccount();
+  } finally {
+    if (previous === undefined) delete process.env.ETHEREAL_CACHE;
+    else process.env.ETHEREAL_CACHE = previous;
+  }
+  const account = await pending;
   return {
     host: account.smtp.host,
     port: account.smtp.port,

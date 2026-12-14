@@ -29,6 +29,8 @@ _Last updated: 2026-12-14_
 - **Docker app crashed at startup.** `backend/.env` (shared with local development) sets `NODE_ENV=development`, which made the logger load `pino-pretty`, a dev-only dependency missing from the production image. `docker-compose.yml` now forces `NODE_ENV=production` for the API and worker.
 - **nginx kept a stale API address** after the API container was recreated (502 on `/api`). `frontend/nginx.conf` now resolves the API through Docker's DNS at request time; verified by recreating the API container while the proxy kept working.
 
+- **"New Ethereal inbox" failed after the first one in a long-running API process** ("A sender with this Ethereal email address already exists"). Nodemailer's `createTestAccount()` caches the first test account for the life of the process (`ETHEREAL_CACHE`, default on; present in Nodemailer 7 and 10). It went unnoticed in development because the dev server restarts on every code change. Caching is now disabled for each account creation; the duplicate-address check is unchanged. A regression test creates three Ethereal senders in one process (fails without the fix with 201, 409, 409) and checks that a genuinely duplicate address is still rejected. Verified live in the Docker API container: two consecutive calls returned two different real Ethereal accounts.
+
 ## Verified in the full Docker app (2026-12-14)
 
 - Automatic: all infrastructure and the API healthy, migrations applied, data preserved (users, sessions, emails, senders, Slack connection), Elasticsearch in sync (10 / 10), 0 errors in API and worker logs, no credentials in logs, `/api` and `/admin` proxied through nginx.

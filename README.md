@@ -230,7 +230,7 @@ Runs executed on 2026-12-14 in this repository on Windows 11 (Docker Desktop), a
 | Suite | Result |
 |---|---|
 | Backend unit | **58 / 58 passed** |
-| Backend integration (API 17, worker 18, search + Slack 13) | **48 / 48 passed**, including 2 regression tests for idempotent rate-limit reservations |
+| Backend integration (API 17, worker 18, search + Slack 13, Ethereal senders 2) | **50 / 50**: the 48 from the full run plus the 2 new Ethereal-sender tests, run together with the API tests (19 / 19). Includes regression tests for idempotent rate-limit reservations and for creating several Ethereal senders in one process |
 | Live Ethereal (with Nodemailer 10.6.7) | **2 / 2 passed**: real send accepted with `250` and a preview URL; bad credentials classified as a permanent failure |
 | Load test (1,000 emails, 5 senders, hourly limit 150, 3 workers × concurrency 10) | **11 / 11 checks passed**. Scheduling over HTTP: 355 ms. 750 sent exactly once and 250 moved to the next UTC hour as `RATE_LIMITED`, 0 failed, 0 duplicates. 1,000 documents in Elasticsearch. Throughput 17–43 emails/s depending on machine load (17/s while the development stack was also running) |
 | Restart-recovery test | **10 / 10 checks passed** (worker crashes, delayed jobs kept, exactly-once sending, overdue emails, minimum gap). The variant that also restarts the PostgreSQL, Redis and Elasticsearch containers passed earlier the same day |
